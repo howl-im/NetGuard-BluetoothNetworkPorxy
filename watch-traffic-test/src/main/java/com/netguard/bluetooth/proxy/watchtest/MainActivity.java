@@ -92,6 +92,11 @@ public final class MainActivity extends Activity {
         tlsQq.setOnClickListener(v -> runTlsOnce(TLS_QQ));
         root.addView(tlsQq);
 
+        Button tlsDomain = new Button(this);
+        tlsDomain.setText("Test Domain TLS Bing");
+        tlsDomain.setOnClickListener(v -> runDomainTlsOnce("www.bing.com", "/"));
+        root.addView(tlsDomain);
+
         Button tlsCloudflare = new Button(this);
         tlsCloudflare.setText("Test TCP TLS CF SNI Control");
         tlsCloudflare.setOnClickListener(v -> runTlsOnce(TLS_CLOUDFLARE_SNI));
@@ -135,6 +140,16 @@ public final class MainActivity extends Activity {
                 }));
         root.addView(mixedLoop);
 
+        Button domainLoop = new Button(this);
+        domainLoop.setText("Run 20 Domain TLS Requests");
+        domainLoop.setOnClickListener(v -> runRequestLoop(
+                "Domain TLS loop",
+                20,
+                new RequestCase[]{
+                        new RequestCase("Domain TLS www.bing.com", () -> requestTlsDomain("www.bing.com", "/"))
+                }));
+        root.addView(domainLoop);
+
         Button stop = new Button(this);
         stop.setText("Cancel");
         stop.setOnClickListener(v -> {
@@ -168,6 +183,19 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> status.setText(response));
             } catch (Throwable ex) {
                 runOnUiThread(() -> status.setText("Failed:\n" + target.endpoint() + "\n" + ex.getMessage()));
+            }
+        });
+    }
+
+    private void runDomainTlsOnce(String host, String path) {
+        cancelled.set(false);
+        status.setText("Running domain TLS request");
+        executor.execute(() -> {
+            try {
+                String response = requestTlsDomain(host, path);
+                runOnUiThread(() -> status.setText(response));
+            } catch (Throwable ex) {
+                runOnUiThread(() -> status.setText("Failed:\n" + host + "\n" + ex.getMessage()));
             }
         });
     }
@@ -259,6 +287,26 @@ public final class MainActivity extends Activity {
                     "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
             return target.label + " result:\n" + readHeader(socket.getInputStream());
+        } finally {
+            socket.close();
+        }
+    }
+
+    private static String requestTlsDomain(String host, String path) throws IOException {
+        Socket raw = new Socket();
+        raw.setSoTimeout(20000);
+        raw.connect(new InetSocketAddress(host, 443), 15000);
+        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+        SSLSocket socket = (SSLSocket) factory.createSocket(raw, host, 443, true);
+        socket.setSoTimeout(20000);
+        try {
+            socket.startHandshake();
+            OutputStream out = socket.getOutputStream();
+            out.write(("GET " + path + " HTTP/1.1\r\n" +
+                    "Host: " + host + "\r\n" +
+                    "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            return "Domain TLS result:\n" + readHeader(socket.getInputStream());
         } finally {
             socket.close();
         }

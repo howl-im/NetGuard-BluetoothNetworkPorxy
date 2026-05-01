@@ -11,6 +11,8 @@ public enum FrameType {
     PING(0x08),
     PONG(0x09),
     WINDOW_UPDATE(0x0A),
+    DNS_QUERY(0x0B),
+    DNS_RESPONSE(0x0C),
     IP_PACKET(0x20),
     PACKET_CLOSE(0x21),
     LINK_STATUS(0x22);

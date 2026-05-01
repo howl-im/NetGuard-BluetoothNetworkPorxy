@@ -14,6 +14,7 @@ import android.util.Log;
 import com.netguard.bluetooth.proxy.core.FrameTransport;
 import com.netguard.bluetooth.proxy.watch.bluetooth.WatchBridgeController;
 import com.netguard.bluetooth.proxy.watch.bluetooth.WatchFrameHandler;
+import com.netguard.bluetooth.proxy.watch.dns.LocalDnsBridge;
 import com.netguard.bluetooth.proxy.watch.socks.LocalSocks5Bridge;
 import com.netguard.bluetooth.proxy.watch.vpn.VpnRoutingConfig;
 import com.netguard.bluetooth.proxy.watch.vpn.WatchVpnService;
@@ -28,6 +29,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
     public static final String ACTION_STATUS = "com.netguard.bluetooth.proxy.watch.action.STATUS";
     public static final String EXTRA_STATE = "state";
     public static final String EXTRA_SOCKS_PORT = "socks_port";
+    public static final String EXTRA_DNS_PORT = "dns_port";
     public static final String EXTRA_ERROR = "error";
     public static final String EXTRA_CONNECT_COUNT = "connect_count";
     public static final String EXTRA_DISCONNECT_COUNT = "disconnect_count";
@@ -43,6 +45,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
 
     private WatchBridgeController bridgeController;
     private LocalSocks5Bridge socksBridge;
+    private LocalDnsBridge dnsBridge;
     private WatchFrameHandler frameHandler;
     private long serviceStartMs;
     private int connectCount;
@@ -89,6 +92,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
         bridgeController.stop();
         stopWatchVpn(true);
         stopSocksBridge();
+        stopDnsBridge();
         super.onDestroy();
     }
 
@@ -103,12 +107,17 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
             connectCount++;
             Log.i(TAG, "RFCOMM connected connectCount=" + connectCount);
             stopSocksBridge();
+            stopDnsBridge();
             socksBridge = new LocalSocks5Bridge(0, transport);
             socksBridge.start();
-            frameHandler.attach(transport, socksBridge);
+            dnsBridge = new LocalDnsBridge(0, transport);
+            dnsBridge.start();
+            frameHandler.attach(transport, socksBridge, dnsBridge);
             int port = socksBridge.port();
-            Log.i(TAG, "Local SOCKS ready port=" + port);
-            startForeground(NOTIFICATION_ID, buildNotification("Connected, SOCKS " + port));
+            int dnsPort = dnsBridge.port();
+            Log.i(TAG, "Local SOCKS ready port=" + port + " DNS port=" + dnsPort);
+            startForeground(NOTIFICATION_ID, buildNotification(
+                    "Connected, SOCKS " + port + ", DNS " + dnsPort));
             broadcastStatus("CONNECTED", port, null);
             startWatchVpnIfPrepared();
         } catch (IOException ignored) {
@@ -125,6 +134,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
         frameHandler.detach();
         stopWatchVpn(true);
         stopSocksBridge();
+        stopDnsBridge();
         if (cause == null)
             broadcastStatus("LISTENING", 0, null);
         else
@@ -139,11 +149,25 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
         }
     }
 
+    private void stopDnsBridge() {
+        if (dnsBridge != null) {
+            Log.i(TAG, "Stopping DNS bridge port=" + dnsBridge.port());
+            dnsBridge.stop();
+            dnsBridge = null;
+        }
+    }
+
     private void startWatchVpnIfPrepared() {
         int port = socksBridge == null ? 0 : socksBridge.port();
+        int dnsPort = dnsBridge == null ? 0 : dnsBridge.port();
         if (port <= 0) {
             Log.w(TAG, "Cannot start VPN, SOCKS port is not ready");
             broadcastStatus("VPN_ERROR", 0, "SOCKS port is not ready");
+            return;
+        }
+        if (dnsPort <= 0) {
+            Log.w(TAG, "Cannot start VPN, DNS port is not ready");
+            broadcastStatus("VPN_ERROR", 0, "DNS port is not ready");
             return;
         }
         if (VpnService.prepare(this) != null) {
@@ -154,11 +178,13 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
 
         RouteConfig routeConfig = loadRouteConfig();
         Log.i(TAG, "Starting VPN on SOCKS port=" + port +
+                " DNS port=" + dnsPort +
                 " mode=" + routeConfig.mode +
                 " package=" + routeConfig.allowedPackage);
         Intent intent = new Intent(this, WatchVpnService.class);
         intent.setAction(WatchVpnService.ACTION_START);
         intent.putExtra(WatchVpnService.EXTRA_SOCKS_PORT, port);
+        intent.putExtra(WatchVpnService.EXTRA_DNS_PORT, dnsPort);
         intent.putExtra(WatchVpnService.EXTRA_ROUTE_MODE, routeConfig.mode);
         intent.putExtra(WatchVpnService.EXTRA_ALLOWED_PACKAGE, routeConfig.allowedPackage);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -210,6 +236,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
         intent.setPackage(getPackageName());
         intent.putExtra(EXTRA_STATE, state);
         intent.putExtra(EXTRA_SOCKS_PORT, socksPort);
+        intent.putExtra(EXTRA_DNS_PORT, dnsBridge == null ? 0 : dnsBridge.port());
         intent.putExtra(EXTRA_CONNECT_COUNT, connectCount);
         intent.putExtra(EXTRA_DISCONNECT_COUNT, disconnectCount);
         intent.putExtra(EXTRA_VPN_START_COUNT, vpnStartCount);

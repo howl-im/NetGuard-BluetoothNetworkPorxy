@@ -12,6 +12,7 @@ import com.netguard.bluetooth.proxy.core.FrameType;
 import com.netguard.bluetooth.proxy.core.ProxyFrame;
 import com.netguard.bluetooth.proxy.core.StreamPayloads;
 import com.netguard.bluetooth.proxy.phone.bluetooth.RfcommFrameTransport;
+import com.netguard.bluetooth.proxy.phone.dns.RemoteDnsResolver;
 import com.netguard.bluetooth.proxy.phone.tcp.RemoteTcpSessionManager;
 
 import java.io.IOException;
@@ -28,6 +29,7 @@ public final class PhoneProxyClient {
     private volatile PhoneProxyState state = PhoneProxyState.STOPPED;
     private volatile FrameTransport transport;
     private volatile RemoteTcpSessionManager sessionManager;
+    private volatile RemoteDnsResolver dnsResolver;
     private volatile PhoneProxyListener listener;
     private volatile BluetoothDevice currentDevice;
 
@@ -76,6 +78,7 @@ public final class PhoneProxyClient {
                 RfcommFrameTransport nextTransport =
                         new RfcommFrameTransport(socket, new FrameCodec(FrameConstants.DEFAULT_MAX_FRAME_SIZE));
                 sessionManager = new RemoteTcpSessionManager(nextTransport, config.maxSessions());
+                dnsResolver = new RemoteDnsResolver(nextTransport, config);
                 transport = nextTransport;
                 nextTransport.start(new ClientFrameHandler());
                 nextTransport.send(ProxyFrame.connection(
@@ -85,7 +88,8 @@ public final class PhoneProxyClient {
                                 FrameConstants.VERSION,
                                 FrameConstants.DEFAULT_MAX_FRAME_SIZE,
                                 FrameConstants.FEATURE_STREAM_MODE |
-                                        FrameConstants.FEATURE_PING,
+                                        FrameConstants.FEATURE_PING |
+                                        FrameConstants.FEATURE_DNS,
                                 2)));
                 return;
             } catch (Throwable ex) {
@@ -111,6 +115,11 @@ public final class PhoneProxyClient {
             Log.i(TAG, "Closing remote TCP session manager");
             sessionManager.closeAll();
             sessionManager = null;
+        }
+        if (dnsResolver != null) {
+            Log.i(TAG, "Closing remote DNS resolver");
+            dnsResolver.close();
+            dnsResolver = null;
         }
         if (transport != null) {
             try {
@@ -144,6 +153,12 @@ public final class PhoneProxyClient {
             }
             if (frame.type() == FrameType.PONG)
                 return;
+            if (frame.type() == FrameType.DNS_QUERY) {
+                RemoteDnsResolver resolver = dnsResolver;
+                if (resolver != null)
+                    resolver.handleFrame(frame);
+                return;
+            }
             RemoteTcpSessionManager manager = sessionManager;
             if (manager != null)
                 manager.handleFrame(frame);

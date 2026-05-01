@@ -28,6 +28,7 @@ public final class WatchVpnService extends VpnService {
     public static final String ACTION_START = "com.netguard.bluetooth.proxy.watch.vpn.START";
     public static final String ACTION_STOP = "com.netguard.bluetooth.proxy.watch.vpn.STOP";
     public static final String EXTRA_SOCKS_PORT = "socks_port";
+    public static final String EXTRA_DNS_PORT = "dns_port";
     public static final String EXTRA_SUPPRESS_STOP_STATUS = "suppress_stop_status";
     public static final String EXTRA_ROUTE_MODE = "route_mode";
     public static final String EXTRA_ALLOWED_PACKAGE = "allowed_package";
@@ -36,6 +37,7 @@ public final class WatchVpnService extends VpnService {
     private static final int NOTIFICATION_ID = 2001;
     private static final String CHANNEL_ID = "watch_vpn";
     private static final int IPPROTO_TCP = 6;
+    private static final int IPPROTO_UDP = 17;
     private static final int INVALID_UID = -1;
 
     static {
@@ -46,6 +48,7 @@ public final class WatchVpnService extends VpnService {
     private ParcelFileDescriptor vpn;
     private Thread tunnelThread;
     private int socksPort;
+    private int dnsPort;
     private String routeMode = VpnRoutingConfig.MODE_TEST_APP;
     private String allowedPackage = VpnRoutingConfig.TEST_TRAFFIC_PACKAGE;
     private boolean suppressStopStatus;
@@ -85,6 +88,7 @@ public final class WatchVpnService extends VpnService {
 
         startForeground(NOTIFICATION_ID, buildNotification("Starting"));
         int requestedPort = intent == null ? 0 : intent.getIntExtra(EXTRA_SOCKS_PORT, 0);
+        int requestedDnsPort = intent == null ? 0 : intent.getIntExtra(EXTRA_DNS_PORT, 0);
         String requestedRouteMode = intent == null ? VpnRoutingConfig.MODE_TEST_APP :
                 VpnRoutingConfig.normalizeMode(intent.getStringExtra(EXTRA_ROUTE_MODE));
         String requestedAllowedPackage = intent == null ? VpnRoutingConfig.TEST_TRAFFIC_PACKAGE :
@@ -94,9 +98,14 @@ public final class WatchVpnService extends VpnService {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (requestedDnsPort <= 0) {
+            broadcastStatus("VPN_ERROR", requestedPort, "DNS port is not ready");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         try {
-            startVpn(requestedPort, requestedRouteMode, requestedAllowedPackage);
+            startVpn(requestedPort, requestedDnsPort, requestedRouteMode, requestedAllowedPackage);
             return START_STICKY;
         } catch (Throwable ex) {
             Log.e(TAG, "VPN start failed", ex);
@@ -121,11 +130,12 @@ public final class WatchVpnService extends VpnService {
         return super.onBind(intent);
     }
 
-    private void startVpn(int requestedPort, String requestedRouteMode, String requestedAllowedPackage)
+    private void startVpn(int requestedPort, int requestedDnsPort,
+                          String requestedRouteMode, String requestedAllowedPackage)
             throws PackageManager.NameNotFoundException {
         requestedRouteMode = VpnRoutingConfig.normalizeMode(requestedRouteMode);
         requestedAllowedPackage = normalizePackageName(requestedAllowedPackage);
-        if (vpn != null && socksPort == requestedPort &&
+        if (vpn != null && socksPort == requestedPort && dnsPort == requestedDnsPort &&
                 routeMode.equals(requestedRouteMode) &&
                 allowedPackage.equals(requestedAllowedPackage)) {
             broadcastStatus("VPN_RUNNING", socksPort, null);
@@ -134,12 +144,14 @@ public final class WatchVpnService extends VpnService {
 
         stopVpn();
         socksPort = requestedPort;
+        dnsPort = requestedDnsPort;
         routeMode = requestedRouteMode;
         allowedPackage = requestedAllowedPackage;
         Builder builder = new Builder()
                 .setSession("Watch Proxy")
                 .addAddress("10.111.0.1", 32)
                 .addRoute("0.0.0.0", 0)
+                .addDnsServer("9.9.9.9")
                 .setMtu(jni_get_mtu());
         applyRoutingMode(builder, routeMode, allowedPackage);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -152,8 +164,9 @@ public final class WatchVpnService extends VpnService {
         jni_socks5("127.0.0.1", socksPort, "", "");
         jni_start(nativeContext, Log.WARN);
         tunnelThread = new Thread(() -> {
-            Log.i(TAG, "Running native tunnel on SOCKS " + socksPort);
-            jni_run(nativeContext, vpn.getFd(), false, 3);
+            Log.i(TAG, "Running native tunnel on SOCKS " + socksPort +
+                    " DNS " + dnsPort);
+            jni_run(nativeContext, vpn.getFd(), true, 3);
             Log.i(TAG, "Native tunnel exited");
         }, "watch-vpn-native");
         tunnelThread.start();
@@ -217,6 +230,7 @@ public final class WatchVpnService extends VpnService {
             broadcastStatus("VPN_STOPPED", socksPort, null);
         suppressStopStatus = false;
         socksPort = 0;
+        dnsPort = 0;
     }
 
     private Notification buildNotification(String text) {
@@ -299,6 +313,11 @@ public final class WatchVpnService extends VpnService {
     // Called from NetGuard native code.
     private Allowed isAddressAllowed(Packet packet) {
         if (packet.protocol != IPPROTO_TCP) {
+            if (packet.protocol == IPPROTO_UDP && packet.dport == 53 && dnsPort > 0) {
+                packet.allowed = true;
+                Log.i(TAG, "Redirecting DNS packet " + packet + " to local DNS " + dnsPort);
+                return new Allowed("127.0.0.1", dnsPort);
+            }
             Log.i(TAG, "Blocking non-TCP packet " + packet);
             return null;
         }

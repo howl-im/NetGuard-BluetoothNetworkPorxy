@@ -10,6 +10,7 @@ public final class FrameConstants {
     public static final int FEATURE_STREAM_MODE = 1;
     public static final int FEATURE_WINDOW_UPDATE = 1 << 1;
     public static final int FEATURE_PING = 1 << 2;
+    public static final int FEATURE_DNS = 1 << 3;
 
     private FrameConstants() {
     }

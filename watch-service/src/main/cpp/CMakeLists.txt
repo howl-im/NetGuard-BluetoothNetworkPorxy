@@ -10,7 +10,7 @@ add_library(netguard-proxy SHARED
     ${NETGUARD_JNI_DIR}/session.c
     ${NETGUARD_JNI_DIR}/ip.c
     ${NETGUARD_JNI_DIR}/tcp.c
-    ${NETGUARD_JNI_DIR}/udp.c
+    udp_proxy.c
     ${NETGUARD_JNI_DIR}/icmp.c
     ${NETGUARD_JNI_DIR}/tls.c
     ${NETGUARD_JNI_DIR}/dns.c

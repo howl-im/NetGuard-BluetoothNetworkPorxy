@@ -35,6 +35,7 @@ public final class WatchDebugActivity extends Activity {
     private EditText packageInput;
     private String currentState = "STOPPED";
     private int socksPort;
+    private int dnsPort;
     private int connectCount;
     private int disconnectCount;
     private int vpnStartCount;
@@ -47,8 +48,9 @@ public final class WatchDebugActivity extends Activity {
             String state = intent.getStringExtra(WatchProxyService.EXTRA_STATE);
             currentState = state == null ? "UNKNOWN" : state;
             socksPort = intent.getIntExtra(WatchProxyService.EXTRA_SOCKS_PORT, 0);
+            dnsPort = intent.getIntExtra(WatchProxyService.EXTRA_DNS_PORT, 0);
             String error = intent.getStringExtra(WatchProxyService.EXTRA_ERROR);
-            String text = "State: " + currentState + "\nSOCKS: " + socksPort;
+            String text = "State: " + currentState + "\nSOCKS: " + socksPort + "\nDNS: " + dnsPort;
             if (error != null)
                 text += "\nLast: " + error;
             status.setText(text);
@@ -62,7 +64,7 @@ public final class WatchDebugActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(buildContentView());
         if (!hasRequiredPermissions()) {
-            status.setText("State: grant Bluetooth permission\nSOCKS: 0");
+            status.setText("State: grant Bluetooth permission\nSOCKS: 0\nDNS: 0");
             requestRuntimePermissions();
         }
     }
@@ -96,7 +98,7 @@ public final class WatchDebugActivity extends Activity {
         root.setPadding(padding, padding, padding, padding);
 
         status = new TextView(this);
-        status.setText("State: STOPPED\nSOCKS: 0");
+        status.setText("State: STOPPED\nSOCKS: 0\nDNS: 0");
         root.addView(status);
 
         metrics = new TextView(this);
@@ -143,7 +145,7 @@ public final class WatchDebugActivity extends Activity {
         start.setText("Start Listener");
         start.setOnClickListener(v -> {
             if (!hasRequiredPermissions()) {
-                status.setText("State: Bluetooth permission required\nSOCKS: 0");
+                status.setText("State: Bluetooth permission required\nSOCKS: 0\nDNS: 0");
                 requestRuntimePermissions();
                 return;
             }
@@ -334,9 +336,9 @@ public final class WatchDebugActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_PERMISSIONS) {
             if (hasRequiredPermissions())
-                status.setText("State: STOPPED\nSOCKS: 0");
+                status.setText("State: STOPPED\nSOCKS: 0\nDNS: 0");
             else
-                status.setText("State: Bluetooth permission denied\nSOCKS: 0");
+                status.setText("State: Bluetooth permission denied\nSOCKS: 0\nDNS: 0");
         }
     }
 

@@ -6,6 +6,7 @@ import com.netguard.bluetooth.proxy.core.FrameTransport;
 import com.netguard.bluetooth.proxy.core.FrameType;
 import com.netguard.bluetooth.proxy.core.ProxyFrame;
 import com.netguard.bluetooth.proxy.core.StreamPayloads;
+import com.netguard.bluetooth.proxy.watch.dns.LocalDnsBridge;
 import com.netguard.bluetooth.proxy.watch.socks.LocalSocks5Bridge;
 
 import java.io.IOException;
@@ -13,15 +14,18 @@ import java.io.IOException;
 public final class WatchFrameHandler implements FrameHandler {
     private volatile FrameTransport transport;
     private volatile LocalSocks5Bridge socksBridge;
+    private volatile LocalDnsBridge dnsBridge;
 
-    public void attach(FrameTransport transport, LocalSocks5Bridge socksBridge) {
+    public void attach(FrameTransport transport, LocalSocks5Bridge socksBridge, LocalDnsBridge dnsBridge) {
         this.transport = transport;
         this.socksBridge = socksBridge;
+        this.dnsBridge = dnsBridge;
     }
 
     public void detach() {
         transport = null;
         socksBridge = null;
+        dnsBridge = null;
     }
 
     @Override
@@ -32,6 +36,12 @@ public final class WatchFrameHandler implements FrameHandler {
         }
         if (frame.type() == FrameType.PING) {
             sendConnectionFrame(FrameType.PONG, frame.payload());
+            return;
+        }
+        if (frame.type() == FrameType.DNS_RESPONSE) {
+            LocalDnsBridge bridge = dnsBridge;
+            if (bridge != null)
+                bridge.handleFrame(frame);
             return;
         }
         LocalSocks5Bridge bridge = socksBridge;
@@ -51,7 +61,8 @@ public final class WatchFrameHandler implements FrameHandler {
                         FrameConstants.VERSION,
                         FrameConstants.DEFAULT_MAX_FRAME_SIZE,
                         FrameConstants.FEATURE_STREAM_MODE |
-                                FrameConstants.FEATURE_PING));
+                                FrameConstants.FEATURE_PING |
+                                FrameConstants.FEATURE_DNS));
     }
 
     private void sendConnectionFrame(FrameType type, byte[] payload) {
