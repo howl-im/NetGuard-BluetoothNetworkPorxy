@@ -8,13 +8,19 @@ This repository is centered on the Android Gradle project in `NetGuard-master/`.
 
 Treat `NetGuard-master/` as read-only upstream code for the current stage. Do not edit files under that directory. New proxy modules may reuse NetGuard JNI by referencing source/header files from their own CMake files, or adapt/copy code outside `NetGuard-master/` when necessary. Preserve upstream copyright and license headers when copying source.
 
+Keep `proxy-core` transport-neutral. It may define frame formats, codecs, session IDs, and a generic `FrameTransport` contract, but it must not depend on Android RFCOMM classes or iOS CoreBluetooth types. Android uses RFCOMM for the MVP; future iPhone support is planned through BLE LE CoC in a separate `ios/phone-ios-sdk/` path.
+
+Keep the protocol portable enough for a future RTOS watch port. NuttX/FreeRTOS support would replace the Android `VpnService/TUN + NetGuard JNI` watch traffic source with a virtual netif, socket hook, or app-level SDK under `rtos/watch-rtos-port/`; `proxy-core` should remain implementable in C/C++ without Android-only assumptions.
+
 ## Local Android Environment
 
 When generating new Android modules, match the installed environment to avoid tool downloads. Current baseline: Android SDK at `C:\Users\Administrator\AppData\Local\Android\Sdk`, Android Studio JBR `21.0.10`, Gradle wrapper `8.9`, Android Gradle Plugin `8.1.1`, `compileSdk 35`, `targetSdk 35`, `minSdk 22`, NDK `25.2.9519653`, and CMake `3.22.1`. Do not specify uninstalled SDK, NDK, CMake, Gradle, or AGP versions.
 
 ## Build, Test, and Development Commands
 
-Run Gradle commands from `NetGuard-master/`.
+For the new proxy scaffold, run Gradle from the repository root using the cached NetGuard wrapper: `.\NetGuard-master\gradlew.bat -p . assembleDebug`. This builds `proxy-core`, `phone-sdk`, `watch-service`, and `sample-host` without adding a root wrapper.
+
+For the upstream NetGuard project, run Gradle commands from `NetGuard-master/`.
 
 - `.\gradlew.bat assembleDebug` builds a debug APK.
 - `.\gradlew.bat lintDebug` runs Android lint for the debug variant.

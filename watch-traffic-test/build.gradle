@@ -1,0 +1,19 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.netguard.bluetooth.proxy.watchtest'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.netguard.bluetooth.proxy.watchtest'
+        minSdk 22
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
