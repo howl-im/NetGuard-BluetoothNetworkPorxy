@@ -2,9 +2,11 @@ package com.netguard.bluetooth.proxy.watchtest;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.text.method.ScrollingMovementMethod;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
@@ -74,38 +76,55 @@ public final class MainActivity extends Activity {
         root.setPadding(padding, padding, padding, padding);
 
         status = new TextView(this);
-        status.setText("Idle");
-        root.addView(status);
+        status.setTextSize(13);
+        status.setMaxLines(8);
+        status.setVerticalScrollBarEnabled(true);
+        status.setMovementMethod(new ScrollingMovementMethod());
+        setStatus("Idle");
+        root.addView(status, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scrollView = new ScrollView(this);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        scrollView.addView(controls, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
+        root.addView(scrollView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1));
 
         Button http = new Button(this);
         http.setText("Test TCP HTTP");
         http.setOnClickListener(v -> runHttpOnce());
-        root.addView(http);
+        addControl(controls, http);
 
         Button tls = new Button(this);
         tls.setText("Test TCP TLS Bing CN");
         tls.setOnClickListener(v -> runTlsOnce(TLS_BING_CN));
-        root.addView(tls);
+        addControl(controls, tls);
 
         Button tlsQq = new Button(this);
         tlsQq.setText("Test TCP TLS QQ");
         tlsQq.setOnClickListener(v -> runTlsOnce(TLS_QQ));
-        root.addView(tlsQq);
+        addControl(controls, tlsQq);
 
         Button tlsDomain = new Button(this);
         tlsDomain.setText("Test Domain TLS Bing");
         tlsDomain.setOnClickListener(v -> runDomainTlsOnce("www.bing.com", "/"));
-        root.addView(tlsDomain);
+        addControl(controls, tlsDomain);
 
         Button tlsCloudflare = new Button(this);
         tlsCloudflare.setText("Test TCP TLS CF SNI Control");
         tlsCloudflare.setOnClickListener(v -> runTlsOnce(TLS_CLOUDFLARE_SNI));
-        root.addView(tlsCloudflare);
+        addControl(controls, tlsCloudflare);
 
         Button tlsRawIp = new Button(this);
         tlsRawIp.setText("Test TCP TLS Raw IP Control");
         tlsRawIp.setOnClickListener(v -> runTlsOnce(TLS_CLOUDFLARE_RAW_IP));
-        root.addView(tlsRawIp);
+        addControl(controls, tlsRawIp);
 
         Button httpLoop = new Button(this);
         httpLoop.setText("Run 50 HTTP Requests");
@@ -115,7 +134,7 @@ public final class MainActivity extends Activity {
                 new RequestCase[]{
                         new RequestCase("HTTP 1.1.1.1:80", MainActivity::requestHttp)
                 }));
-        root.addView(httpLoop);
+        addControl(controls, httpLoop);
 
         Button tlsLoop = new Button(this);
         tlsLoop.setText("Run 50 TLS Requests");
@@ -126,7 +145,7 @@ public final class MainActivity extends Activity {
                         new RequestCase(TLS_BING_CN.label, () -> requestTls(TLS_BING_CN)),
                         new RequestCase(TLS_QQ.label, () -> requestTls(TLS_QQ))
                 }));
-        root.addView(tlsLoop);
+        addControl(controls, tlsLoop);
 
         Button mixedLoop = new Button(this);
         mixedLoop.setText("Run 50 Mixed Requests");
@@ -138,7 +157,7 @@ public final class MainActivity extends Activity {
                         new RequestCase(TLS_BING_CN.label, () -> requestTls(TLS_BING_CN)),
                         new RequestCase(TLS_QQ.label, () -> requestTls(TLS_QQ))
                 }));
-        root.addView(mixedLoop);
+        addControl(controls, mixedLoop);
 
         Button domainLoop = new Button(this);
         domainLoop.setText("Run 20 Domain TLS Requests");
@@ -148,61 +167,72 @@ public final class MainActivity extends Activity {
                 new RequestCase[]{
                         new RequestCase("Domain TLS www.bing.com", () -> requestTlsDomain("www.bing.com", "/"))
                 }));
-        root.addView(domainLoop);
+        addControl(controls, domainLoop);
 
         Button stop = new Button(this);
         stop.setText("Cancel");
         stop.setOnClickListener(v -> {
             cancelled.set(true);
-            status.setText("Cancelled");
+            setStatus("Cancelled");
         });
-        root.addView(stop);
+        addControl(controls, stop);
 
         return root;
     }
 
+    private static void addControl(LinearLayout controls, Button button) {
+        controls.addView(button, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void setStatus(String text) {
+        status.setText(text);
+        status.scrollTo(0, 0);
+    }
+
     private void runHttpOnce() {
         cancelled.set(false);
-        status.setText("Running HTTP request");
+        setStatus("Running HTTP request");
         executor.execute(() -> {
             try {
                 String response = requestHttp();
-                runOnUiThread(() -> status.setText(response));
+                runOnUiThread(() -> setStatus(response));
             } catch (Throwable ex) {
-                runOnUiThread(() -> status.setText("Failed:\n" + ex.getMessage()));
+                runOnUiThread(() -> setStatus("Failed:\n" + ex.getMessage()));
             }
         });
     }
 
     private void runTlsOnce(TlsTarget target) {
         cancelled.set(false);
-        status.setText("Running " + target.label + " request");
+        setStatus("Running " + target.label + " request");
         executor.execute(() -> {
             try {
                 String response = requestTls(target);
-                runOnUiThread(() -> status.setText(response));
+                runOnUiThread(() -> setStatus(response));
             } catch (Throwable ex) {
-                runOnUiThread(() -> status.setText("Failed:\n" + target.endpoint() + "\n" + ex.getMessage()));
+                runOnUiThread(() -> setStatus("Failed:\n" + target.endpoint() + "\n" + ex.getMessage()));
             }
         });
     }
 
     private void runDomainTlsOnce(String host, String path) {
         cancelled.set(false);
-        status.setText("Running domain TLS request");
+        setStatus("Running domain TLS request");
         executor.execute(() -> {
             try {
                 String response = requestTlsDomain(host, path);
-                runOnUiThread(() -> status.setText(response));
+                runOnUiThread(() -> setStatus(response));
             } catch (Throwable ex) {
-                runOnUiThread(() -> status.setText("Failed:\n" + host + "\n" + ex.getMessage()));
+                runOnUiThread(() -> setStatus("Failed:\n" + host + "\n" + ex.getMessage()));
             }
         });
     }
 
     private void runRequestLoop(String title, int count, RequestCase[] requests) {
         cancelled.set(false);
-        status.setText(title + ": running");
+        setStatus(title + ": running");
         executor.execute(() -> {
             int success = 0;
             int failure = 0;
@@ -231,7 +261,7 @@ public final class MainActivity extends Activity {
                 long currentAverage = totalRequestMs / current;
                 String currentLastRequest = lastRequest;
                 String currentLastError = lastError;
-                runOnUiThread(() -> status.setText(
+                runOnUiThread(() -> setStatus(
                         title + " " + current + "/" + count +
                                 "\nSuccess: " + currentSuccess +
                                 "\nFailure: " + currentFailure +
@@ -246,7 +276,7 @@ public final class MainActivity extends Activity {
             long finalAverage = completed == 0 ? 0 : totalRequestMs / completed;
             String finalLastError = lastError;
             boolean wasCancelled = cancelled.get();
-            runOnUiThread(() -> status.setText(
+            runOnUiThread(() -> setStatus(
                     (wasCancelled ? title + " cancelled" : title + " done") +
                             "\nElapsed: " + elapsed + " ms" +
                             "\nSuccess: " + finalSuccess +
