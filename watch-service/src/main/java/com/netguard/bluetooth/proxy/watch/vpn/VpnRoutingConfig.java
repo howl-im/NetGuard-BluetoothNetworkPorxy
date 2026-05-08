@@ -7,6 +7,7 @@ public final class VpnRoutingConfig {
     public static final String PREFS_NAME = "watch_vpn_routing";
     public static final String KEY_MODE = "mode";
     public static final String KEY_ALLOWED_PACKAGE = "allowed_package";
+    public static final String KEY_AUTO_FALLBACK = "auto_fallback";
 
     public static final String MODE_TEST_APP = "test_app";
     public static final String MODE_PACKAGE = "package";

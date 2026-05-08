@@ -15,6 +15,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.netguard.bluetooth.proxy.watch.service.WatchProxyService;
@@ -31,8 +32,10 @@ public final class WatchDebugActivity extends Activity {
     private TextView status;
     private TextView metrics;
     private TextView routeStatus;
+    private TextView fallbackStatus;
     private TextView result;
     private EditText packageInput;
+    private Button autoFallbackButton;
     private String currentState = "STOPPED";
     private int socksPort;
     private int dnsPort;
@@ -41,19 +44,25 @@ public final class WatchDebugActivity extends Activity {
     private int vpnStartCount;
     private int vpnStopCount;
     private long uptimeMs;
+    private boolean autoFallbackEnabled;
+    private boolean directNetworkAvailable = true;
+    private boolean autoFallbackActive;
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             String state = intent.getStringExtra(WatchProxyService.EXTRA_STATE);
             currentState = state == null ? "UNKNOWN" : state;
-            socksPort = intent.getIntExtra(WatchProxyService.EXTRA_SOCKS_PORT, 0);
-            dnsPort = intent.getIntExtra(WatchProxyService.EXTRA_DNS_PORT, 0);
+            if (intent.hasExtra(WatchProxyService.EXTRA_SOCKS_PORT))
+                socksPort = intent.getIntExtra(WatchProxyService.EXTRA_SOCKS_PORT, socksPort);
+            if (intent.hasExtra(WatchProxyService.EXTRA_DNS_PORT))
+                dnsPort = intent.getIntExtra(WatchProxyService.EXTRA_DNS_PORT, dnsPort);
             String error = intent.getStringExtra(WatchProxyService.EXTRA_ERROR);
             String text = "State: " + currentState + "\nSOCKS: " + socksPort + "\nDNS: " + dnsPort;
             if (error != null)
                 text += "\nLast: " + error;
             status.setText(text);
+            updateFallbackState(intent);
             updateMetrics(intent);
             updateRouteStatus(intent);
         }
@@ -92,10 +101,12 @@ public final class WatchDebugActivity extends Activity {
     }
 
     private View buildContentView() {
+        ScrollView scrollView = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int padding = dp(12);
         root.setPadding(padding, padding, padding, padding);
+        scrollView.addView(root);
 
         status = new TextView(this);
         status.setText("State: STOPPED\nSOCKS: 0\nDNS: 0");
@@ -108,6 +119,11 @@ public final class WatchDebugActivity extends Activity {
         routeStatus = new TextView(this);
         routeStatus.setText(routeSummary(loadRouteMode(), loadAllowedPackage()));
         root.addView(routeStatus);
+
+        fallbackStatus = new TextView(this);
+        autoFallbackEnabled = loadAutoFallbackEnabled();
+        fallbackStatus.setText(fallbackSummary());
+        root.addView(fallbackStatus);
 
         packageInput = new EditText(this);
         packageInput.setSingleLine(true);
@@ -140,6 +156,11 @@ public final class WatchDebugActivity extends Activity {
                 VpnRoutingConfig.MODE_ALL,
                 packageInput.getText().toString().trim()));
         root.addView(routeAll);
+
+        autoFallbackButton = new Button(this);
+        updateAutoFallbackButton();
+        autoFallbackButton.setOnClickListener(v -> saveAutoFallback(!autoFallbackEnabled));
+        root.addView(autoFallbackButton);
 
         Button start = new Button(this);
         start.setText("Start Listener");
@@ -195,7 +216,7 @@ public final class WatchDebugActivity extends Activity {
         result = new TextView(this);
         result.setText("Test result: idle");
         root.addView(result);
-        return root;
+        return scrollView;
     }
 
     private void runSocksTest() {
@@ -227,6 +248,15 @@ public final class WatchDebugActivity extends Activity {
         startService(intent);
     }
 
+    private void startWatchProxyListener() {
+        Intent intent = new Intent(this, WatchProxyService.class);
+        intent.setAction(WatchProxyService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            startForegroundService(intent);
+        else
+            startService(intent);
+    }
+
     private void updateMetrics(Intent intent) {
         if (intent.hasExtra(WatchProxyService.EXTRA_CONNECT_COUNT))
             connectCount = intent.getIntExtra(WatchProxyService.EXTRA_CONNECT_COUNT, connectCount);
@@ -254,6 +284,20 @@ public final class WatchDebugActivity extends Activity {
         if (allowedPackage == null)
             allowedPackage = loadAllowedPackage();
         routeStatus.setText(routeSummary(mode, allowedPackage));
+    }
+
+    private void updateFallbackState(Intent intent) {
+        if (intent.hasExtra(WatchProxyService.EXTRA_AUTO_FALLBACK_ENABLED))
+            autoFallbackEnabled = intent.getBooleanExtra(
+                    WatchProxyService.EXTRA_AUTO_FALLBACK_ENABLED, autoFallbackEnabled);
+        if (intent.hasExtra(WatchProxyService.EXTRA_DIRECT_NETWORK_AVAILABLE))
+            directNetworkAvailable = intent.getBooleanExtra(
+                    WatchProxyService.EXTRA_DIRECT_NETWORK_AVAILABLE, directNetworkAvailable);
+        if (intent.hasExtra(WatchProxyService.EXTRA_AUTO_FALLBACK_ACTIVE))
+            autoFallbackActive = intent.getBooleanExtra(
+                    WatchProxyService.EXTRA_AUTO_FALLBACK_ACTIVE, autoFallbackActive);
+        fallbackStatus.setText(fallbackSummary());
+        updateAutoFallbackButton();
     }
 
     private void runVpnTcpTest() {
@@ -307,6 +351,26 @@ public final class WatchDebugActivity extends Activity {
                 "\nTap Start VPN to apply while VPN is running.");
     }
 
+    private void saveAutoFallback(boolean enabled) {
+        autoFallbackEnabled = enabled;
+        VpnRoutingConfig.preferences(this).edit()
+                .putBoolean(VpnRoutingConfig.KEY_AUTO_FALLBACK, enabled)
+                .apply();
+        fallbackStatus.setText(fallbackSummary());
+        updateAutoFallbackButton();
+
+        if (enabled) {
+            result.setText("Auto fallback enabled.\nGrant VPN permission once, then keep phone connected.");
+            Intent vpnIntent = VpnService.prepare(this);
+            if (vpnIntent != null)
+                startActivityForResult(vpnIntent, REQUEST_VPN);
+            startWatchProxyListener();
+        } else {
+            result.setText("Auto fallback disabled.");
+            requestWatchProxyAction(WatchProxyService.ACTION_REFRESH_CONFIG);
+        }
+    }
+
     private String loadRouteMode() {
         return VpnRoutingConfig.normalizeMode(VpnRoutingConfig.preferences(this).getString(
                 VpnRoutingConfig.KEY_MODE,
@@ -320,6 +384,25 @@ public final class WatchDebugActivity extends Activity {
         if (packageName == null || packageName.trim().length() == 0)
             return VpnRoutingConfig.TEST_TRAFFIC_PACKAGE;
         return packageName.trim();
+    }
+
+    private boolean loadAutoFallbackEnabled() {
+        return VpnRoutingConfig.preferences(this)
+                .getBoolean(VpnRoutingConfig.KEY_AUTO_FALLBACK, false);
+    }
+
+    private void updateAutoFallbackButton() {
+        if (autoFallbackButton == null)
+            return;
+        autoFallbackButton.setText(autoFallbackEnabled ?
+                "Disable Auto Fallback" :
+                "Enable Auto Fallback");
+    }
+
+    private String fallbackSummary() {
+        return "Auto fallback: " + (autoFallbackEnabled ? "On" : "Off") +
+                "\nDirect WiFi/4G: " + (directNetworkAvailable ? "Available" : "Unavailable") +
+                "\nFallback VPN: " + (autoFallbackActive ? "Active" : "Standby");
     }
 
     private static String routeSummary(String mode, String packageName) {
@@ -348,7 +431,9 @@ public final class WatchDebugActivity extends Activity {
         if (requestCode == REQUEST_VPN) {
             if (resultCode == RESULT_OK) {
                 result.setText("VPN permission granted");
-                if (socksPort > 0)
+                if (loadAutoFallbackEnabled())
+                    requestWatchProxyAction(WatchProxyService.ACTION_REFRESH_CONFIG);
+                else if (socksPort > 0)
                     requestWatchProxyAction(WatchProxyService.ACTION_START_VPN);
             } else {
                 result.setText("VPN permission denied");

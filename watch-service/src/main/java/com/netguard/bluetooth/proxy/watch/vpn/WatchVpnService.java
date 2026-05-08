@@ -258,6 +258,9 @@ public final class WatchVpnService extends VpnService {
         intent.setPackage(getPackageName());
         intent.putExtra(WatchProxyService.EXTRA_STATE, state);
         intent.putExtra(WatchProxyService.EXTRA_SOCKS_PORT, port);
+        intent.putExtra(WatchProxyService.EXTRA_DNS_PORT, dnsPort);
+        intent.putExtra(WatchProxyService.EXTRA_ROUTE_MODE, routeMode);
+        intent.putExtra(WatchProxyService.EXTRA_ALLOWED_PACKAGE, allowedPackage);
         if (error != null)
             intent.putExtra(WatchProxyService.EXTRA_ERROR, error);
         sendBroadcast(intent);
