@@ -47,6 +47,7 @@ public final class WatchDebugActivity extends Activity {
     private boolean autoFallbackEnabled;
     private boolean directNetworkAvailable = true;
     private boolean autoFallbackActive;
+    private String debugDirectNetwork = VpnRoutingConfig.DEBUG_DIRECT_NETWORK_SYSTEM;
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
@@ -161,6 +162,24 @@ public final class WatchDebugActivity extends Activity {
         updateAutoFallbackButton();
         autoFallbackButton.setOnClickListener(v -> saveAutoFallback(!autoFallbackEnabled));
         root.addView(autoFallbackButton);
+
+        Button forceDown = new Button(this);
+        forceDown.setText("Force Direct Network Down");
+        forceDown.setOnClickListener(v -> saveDebugDirectNetwork(
+                VpnRoutingConfig.DEBUG_DIRECT_NETWORK_DOWN));
+        root.addView(forceDown);
+
+        Button forceUp = new Button(this);
+        forceUp.setText("Force Direct Network Up");
+        forceUp.setOnClickListener(v -> saveDebugDirectNetwork(
+                VpnRoutingConfig.DEBUG_DIRECT_NETWORK_UP));
+        root.addView(forceUp);
+
+        Button clearForce = new Button(this);
+        clearForce.setText("Clear Force Network State");
+        clearForce.setOnClickListener(v -> saveDebugDirectNetwork(
+                VpnRoutingConfig.DEBUG_DIRECT_NETWORK_SYSTEM));
+        root.addView(clearForce);
 
         Button start = new Button(this);
         start.setText("Start Listener");
@@ -296,6 +315,9 @@ public final class WatchDebugActivity extends Activity {
         if (intent.hasExtra(WatchProxyService.EXTRA_AUTO_FALLBACK_ACTIVE))
             autoFallbackActive = intent.getBooleanExtra(
                     WatchProxyService.EXTRA_AUTO_FALLBACK_ACTIVE, autoFallbackActive);
+        if (intent.hasExtra(WatchProxyService.EXTRA_DEBUG_DIRECT_NETWORK))
+            debugDirectNetwork = VpnRoutingConfig.normalizeDebugDirectNetwork(
+                    intent.getStringExtra(WatchProxyService.EXTRA_DEBUG_DIRECT_NETWORK));
         fallbackStatus.setText(fallbackSummary());
         updateAutoFallbackButton();
     }
@@ -371,6 +393,19 @@ public final class WatchDebugActivity extends Activity {
         }
     }
 
+    private void saveDebugDirectNetwork(String state) {
+        debugDirectNetwork = VpnRoutingConfig.normalizeDebugDirectNetwork(state);
+        VpnRoutingConfig.preferences(this).edit()
+                .putString(VpnRoutingConfig.KEY_DEBUG_DIRECT_NETWORK, debugDirectNetwork)
+                .apply();
+        fallbackStatus.setText(fallbackSummary());
+        result.setText("Debug direct network: " + debugDirectNetworkLabel(debugDirectNetwork));
+        if (autoFallbackEnabled)
+            startWatchProxyListener();
+        else
+            requestWatchProxyAction(WatchProxyService.ACTION_REFRESH_CONFIG);
+    }
+
     private String loadRouteMode() {
         return VpnRoutingConfig.normalizeMode(VpnRoutingConfig.preferences(this).getString(
                 VpnRoutingConfig.KEY_MODE,
@@ -391,6 +426,13 @@ public final class WatchDebugActivity extends Activity {
                 .getBoolean(VpnRoutingConfig.KEY_AUTO_FALLBACK, false);
     }
 
+    private String loadDebugDirectNetwork() {
+        return VpnRoutingConfig.normalizeDebugDirectNetwork(
+                VpnRoutingConfig.preferences(this).getString(
+                        VpnRoutingConfig.KEY_DEBUG_DIRECT_NETWORK,
+                        VpnRoutingConfig.DEBUG_DIRECT_NETWORK_SYSTEM));
+    }
+
     private void updateAutoFallbackButton() {
         if (autoFallbackButton == null)
             return;
@@ -400,9 +442,20 @@ public final class WatchDebugActivity extends Activity {
     }
 
     private String fallbackSummary() {
+        debugDirectNetwork = loadDebugDirectNetwork();
         return "Auto fallback: " + (autoFallbackEnabled ? "On" : "Off") +
                 "\nDirect WiFi/4G: " + (directNetworkAvailable ? "Available" : "Unavailable") +
-                "\nFallback VPN: " + (autoFallbackActive ? "Active" : "Standby");
+                "\nFallback VPN: " + (autoFallbackActive ? "Active" : "Standby") +
+                "\nDebug network: " + debugDirectNetworkLabel(debugDirectNetwork);
+    }
+
+    private static String debugDirectNetworkLabel(String state) {
+        state = VpnRoutingConfig.normalizeDebugDirectNetwork(state);
+        if (VpnRoutingConfig.DEBUG_DIRECT_NETWORK_DOWN.equals(state))
+            return "Forced down";
+        if (VpnRoutingConfig.DEBUG_DIRECT_NETWORK_UP.equals(state))
+            return "Forced up";
+        return "System";
     }
 
     private static String routeSummary(String mode, String packageName) {

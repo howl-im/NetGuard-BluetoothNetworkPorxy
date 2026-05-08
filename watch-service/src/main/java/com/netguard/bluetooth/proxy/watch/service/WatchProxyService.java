@@ -49,6 +49,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
     public static final String EXTRA_AUTO_FALLBACK_ENABLED = "auto_fallback_enabled";
     public static final String EXTRA_DIRECT_NETWORK_AVAILABLE = "direct_network_available";
     public static final String EXTRA_AUTO_FALLBACK_ACTIVE = "auto_fallback_active";
+    public static final String EXTRA_DEBUG_DIRECT_NETWORK = "debug_direct_network";
 
     private static final int NOTIFICATION_ID = 1001;
     private static final String CHANNEL_ID = "watch_proxy";
@@ -73,6 +74,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
     private boolean autoFallbackEnabled;
     private boolean directNetworkAvailable = true;
     private boolean autoFallbackVpnActive;
+    private String debugDirectNetwork = VpnRoutingConfig.DEBUG_DIRECT_NETWORK_SYSTEM;
 
     private final Runnable fallbackStartRunnable = () -> {
         if (autoFallbackEnabled && !directNetworkAvailable)
@@ -261,6 +263,10 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
     private void updateAutoFallbackConfig() {
         boolean enabled = VpnRoutingConfig.preferences(this)
                 .getBoolean(VpnRoutingConfig.KEY_AUTO_FALLBACK, false);
+        debugDirectNetwork = VpnRoutingConfig.normalizeDebugDirectNetwork(
+                VpnRoutingConfig.preferences(this).getString(
+                        VpnRoutingConfig.KEY_DEBUG_DIRECT_NETWORK,
+                        VpnRoutingConfig.DEBUG_DIRECT_NETWORK_SYSTEM));
         boolean callbackMatches = (networkCallback != null) == enabled;
         if (autoFallbackEnabled == enabled && callbackMatches) {
             updateDirectNetworkState(hasDirectNetwork(), "config unchanged");
@@ -376,6 +382,10 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
     }
 
     private boolean hasDirectNetwork() {
+        if (VpnRoutingConfig.DEBUG_DIRECT_NETWORK_DOWN.equals(debugDirectNetwork))
+            return false;
+        if (VpnRoutingConfig.DEBUG_DIRECT_NETWORK_UP.equals(debugDirectNetwork))
+            return true;
         if (connectivityManager == null)
             return false;
         Network[] networks = connectivityManager.getAllNetworks();
@@ -437,6 +447,7 @@ public final class WatchProxyService extends Service implements WatchBridgeContr
         intent.putExtra(EXTRA_AUTO_FALLBACK_ENABLED, autoFallbackEnabled);
         intent.putExtra(EXTRA_DIRECT_NETWORK_AVAILABLE, directNetworkAvailable);
         intent.putExtra(EXTRA_AUTO_FALLBACK_ACTIVE, autoFallbackVpnActive);
+        intent.putExtra(EXTRA_DEBUG_DIRECT_NETWORK, debugDirectNetwork);
         if (error != null)
             intent.putExtra(EXTRA_ERROR, error);
         sendBroadcast(intent);
